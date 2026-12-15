@@ -4,7 +4,7 @@ const UINT WM_METER=WM_APP+76;
 struct Sampling {
     HWND receiver;
     HANDLE thread,wake;
-    volatile LONG stopped,options,rescan;
+    volatile LONG stopped,options,rescan,watchPid;
     SRWLOCK gate;
     Sample incoming,working;
     LONG published;
@@ -33,7 +33,8 @@ struct Sampling {
             if(reset){a.collector.reset();reset=false;}
             U64 start=GetTickCount64();
             int choice=(int)(opt>>8)-1;
-            a.collector.read(a.working,!(opt&0x10),choice);
+            DWORD watch=(DWORD)InterlockedCompareExchange(&a.watchPid,0,0);
+            a.collector.read(a.working,!(opt&0x10),choice,watch);
             if(InterlockedCompareExchange(&a.stopped,0,0))break;
             if(opt==InterlockedCompareExchange(&a.options,0,0)){
                 AcquireSRWLockExclusive(&a.gate);

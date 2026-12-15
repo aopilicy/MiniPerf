@@ -4,7 +4,7 @@
 enum MenuKind { MAIN_LIST, GPU_LIST, TASK_LIST, HUD_LIST, EDIT_LIST };
 enum Action { GAP=0, PAUSE_ITEM=20, PIN_ITEM, MINI_ITEM, INFO_ITEM, QUIT_ITEM,
     PLAY_ITEM, FOLLOW_ITEM, LOCK_ITEM, MONITOR_ITEM, KILL_ITEM, RETURN_ITEM, PASS_ITEM,
-    CUT_ITEM, COPY_ITEM, PASTE_ITEM, SELECT_ITEM, GPU_FIRST=101 };
+    CUT_ITEM, COPY_ITEM, PASTE_ITEM, SELECT_ITEM, RETRY_FRAMES, SMART_ITEM, PICK_ITEM, GPU_FIRST=101 };
 struct MenuItem {
     int key;
     wchar_t text[132],hint[36];
@@ -55,10 +55,16 @@ struct MenuPanel {
         }else if(kind==HUD_LIST){
             width=268;height=66;
             strcopy(title,gameView.pid?gameView.name:L"游戏模式");
-            strcopy(sub,gameView.pid?fmt(L"PID %lu",gameView.pid):L"等待前台窗口");
-            add(FOLLOW_ITEM,L"跟随前台窗口",L"",!gameFixed);
-            add(LOCK_ITEM,L"锁定当前进程",L"",gameFixed,!gameView.pid);
+            width=clip(cv.measure(title,14.3f,BODY,600)+40,268.f,440.f);
+            strcopy(sub,gameView.pid?fmt(L"PID %lu   ·   %ls",gameView.pid,frameSourceLabel()):
+                targetMode==SMART_GAME?L"正在寻找游戏":targetMode==PIN_PROCESS?L"进程不可用":L"等待前台窗口");
+            add(SMART_ITEM,L"智能识别游戏",L"默认",targetMode==SMART_GAME);
+            add(LOCK_ITEM,L"锁定当前进程",L"",targetMode==PIN_PROCESS,!gameView.pid);
+            add(FOLLOW_ITEM,L"跟随所有前台应用",L"",targetMode==FOLLOW_FOREGROUND);
+            add(PICK_ITEM,L"从进程列表选择…",L"Ctrl+F");
+            gap();
             add(PASS_ITEM,L"鼠标穿透",hotKeyOK?L"Ctrl+Shift+G":L"快捷键冲突",false,!hotKeyOK);
+            add(RETRY_FRAMES,L"重新检测帧率",L"自动",false,!gameView.pid);
             gap();
             add(RETURN_ITEM,L"返回主面板",L"Ctrl+G");
             add(QUIT_ITEM,L"退出性能小窗",L"Alt+F4");
@@ -187,8 +193,11 @@ static void menuAction(int key){
     else if(key==QUIT_ITEM)PostMessageW(window,WM_CLOSE,0,0);
     else if(key==PLAY_ITEM)enterGame(nullptr);
     else if(key==RETURN_ITEM)leaveGame();
-    else if(key==FOLLOW_ITEM)setGameTarget(nullptr);
+    else if(key==SMART_ITEM)setGameTarget(nullptr);
+    else if(key==FOLLOW_ITEM)setGameTarget(nullptr,FOLLOW_FOREGROUND);
+    else if(key==PICK_ITEM){leaveGame();editStart();}
     else if(key==LOCK_ITEM&&gameView.pid)setGameTarget(&gameView);
+    else if(key==RETRY_FRAMES&&gameView.pid)selectSource(FRAME_AUTO,true);
     else if(key==PASS_ITEM)setPassThrough(true);
     else if(key==MONITOR_ITEM)enterGame(&target);
     else if(stop&&choosingRow){

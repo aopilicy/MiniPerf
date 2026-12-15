@@ -91,6 +91,20 @@ static void smallMode(bool play,const ProcessRow* pin){
 }
 static void switchMode(){smallMode(false,nullptr);}
 static void enterGame(const ProcessRow* fixed){smallMode(true,fixed);}
+// Read-only launch shortcut for an already running game. Capture its creation
+// time and re-check on attachment just as for a row in the process list.
+static void enterGameByPid(const wchar_t* arg){
+    if(*arg<L'1'||*arg>L'9')return;
+    wchar_t* end=nullptr;
+    U64 raw=wcstoull(arg,&end,10);
+    if(!end||*end||raw<=4||raw>0xffffffffull||raw==GetCurrentProcessId())return;
+    ProcessRow row={};row.pid=(DWORD)raw;
+    HANDLE h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,row.pid);
+    FILETIME t[4]={};
+    if(h&&GetProcessTimes(h,t,t+1,t+2,t+3))row.start=fileTicks(t[0]);
+    enterGame(&row);
+    if(h)CloseHandle(h);
+}
 static void leaveGame(){if(gaming)returnToPanel();}
 #include "menu.h"
 static void activate(Hit id){
@@ -103,10 +117,16 @@ static void activate(Hit id){
     switch(id){
         case GAME_MODE:if(gaming)leaveGame();else enterGame(nullptr);return;
         case GAME_MENU:choose(id);return;
-        case GAME_LIGHT:case GAME_DETAILED:
-            if(gaming&&detailed!=(id==GAME_DETAILED))selectSource(id==GAME_DETAILED);
+        case GAME_AUTO:case GAME_LIGHT:case GAME_DETAILED:{
+            FrameMode next=id==GAME_AUTO?FRAME_AUTO:id==GAME_LIGHT?FRAME_LIGHT:FRAME_DETAIL;
+            if(gaming&&(next!=frameMode.mode||frameView.state!=FR_READY))selectSource(next,true);
             return;
-        case GAME_LOCK:if(gameFixed)setGameTarget(nullptr);else if(gameView.pid)setGameTarget(&gameView);return;
+        }
+        case GAME_LOCK:
+            if(targetMode==PIN_PROCESS)setGameTarget(nullptr);
+            else if(gameView.pid)setGameTarget(&gameView);
+            else choose(GAME_MENU);
+            return;
         case CLOSE_APP:PostMessageW(window,WM_CLOSE,0,0);return;
         case MINIMIZE:ShowWindow(window,SW_MINIMIZE);return;
         case MAXIMIZE:if(!mini)ShowWindow(window,IsZoomed(window)?SW_RESTORE:SW_MAXIMIZE);return;
@@ -414,7 +434,7 @@ static LRESULT CALLBACK wndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         case WM_APP+131:return (LRESULT)(frameView.fps*100);
         case WM_APP+132:return (LRESULT)(frameView.low*100);
         case WM_APP+133:return (LRESULT)(frameView.ms*100);
-        case WM_APP+134:return gameFixed;
+        case WM_APP+134:return targetMode==PIN_PROCESS;
         case WM_APP+135:return passThrough;
         case WM_APP+136:return menu.hwnd?(int)menu.kind:-1;
         case WM_APP+137:return (LRESULT)frameView.state;
@@ -424,7 +444,12 @@ static LRESULT CALLBACK wndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         case WM_APP+141:return (LRESULT)(shownRows.top*100);
         case WM_APP+142:return (LRESULT)(shownRows.height*100);
         case WM_APP+143:return (LRESULT)noticeText[0];
-        case WM_APP+145:return detailed;
+        case WM_APP+145:return frameMode.perFrame;
+        case WM_APP+148:return frameMode.mode;
+        case WM_APP+149:return frameView.source;
+        case WM_APP+150:testFront=(HWND)lp;return 1;
+        case WM_APP+151:return status.watchPid==gameView.pid&&status.watchActive;
+        case WM_APP+152:return (LRESULT)frameView.lastSample;
         case WM_APP+146:return (LRESULT)(frameView.average*100);
         case WM_APP+147:{
             if(!menu.hwnd||!cv.dc)return 0;
@@ -456,7 +481,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE guard=CreateMutexW(nullptr,FALSE,LOCK_NAME);
     if(guard&&GetLastError()==ERROR_ALREADY_EXISTS){
-        HWND other=FindWindowW(CLASS_NAME,TITLE);
+        HWND other=FindWindowW(CLASS_NAME,nullptr);
         if(other){ShowWindow(other,IsIconic(other)?SW_RESTORE:SW_SHOW);SetForegroundWindow(other);}
         CloseHandle(guard);return 0;
     }
@@ -479,10 +504,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     status.temp=status.ram=status.cpu=status.ghz=-1;
     if(args&&(!lstrcmpiW(args,L"--mini")||!lstrcmpiW(args,L"/mini")))switchMode();
     if(args&&(!lstrcmpiW(args,L"--game")||!lstrcmpiW(args,L"/game")))enterGame(nullptr);
+    else if(args&&!wcsncmp(args,L"--game-pid ",11))enterGameByPid(args+11);
     setSampling();
     if(!poller.start(window)){MessageBoxW(window,L"无法启动采样。请关闭程序后重试。",TITLE,MB_OK|MB_ICONERROR);return 3;}
 #ifndef METER_TEST
-    ShowWindow(window,SW_SHOWNORMAL);UpdateWindow(window);
+    ShowWindow(window,gaming?SW_SHOWNOACTIVATE:SW_SHOWNORMAL);UpdateWindow(window);
 #endif
     MSG m;
     while(GetMessageW(&m,nullptr,0,0)>0){

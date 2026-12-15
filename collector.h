@@ -218,8 +218,9 @@ struct Collector {
         counters.stamp=0;
         ++proc.frame;
     }
-    void read(Sample& dest,bool details,int gpuChoice){
+    void read(Sample& dest,bool details,int gpuChoice,DWORD watchPid=0){
         Status& s=dest.s;s={};
+        s.watchPid=watchPid;
         s.tick=GetTickCount64();GetLocalTime(&s.local);
         double capacity=cpu.sample(s,query,details);
         MEMORYSTATUSEX m={};m.dwLength=sizeof(m);

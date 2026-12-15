@@ -165,6 +165,8 @@ struct GpuCounters {
     DWORD frame;
     I64 stamp;
     LUID last;
+    DWORD watched;
+    U64 last3D;
     bool ready;
     U64 nextTry;
     void init(){
@@ -201,12 +203,17 @@ struct GpuCounters {
         if(!equalLuid(last,gpu->luid)){stamp=0;last=gpu->luid;}
         ++frame;
         double sums[256]={}; I64 next=0;
+        U64 active3D=0;
         bool valid=false,found=false;
         bool ok=load.read(api,temp,[&](const wchar_t* name,U64 v,I64 now,I64 freq){
             next=now;
             if(wcsncmp(name,L"pid_",4))return;
             wchar_t* e=nullptr;DWORD pid=wcstoul(name+4,&e,10);
             if(!e || *e!=L'_')return;
+            // Notice activity across *all* adapters, even if the user chose
+            // to show another card's temperature. This is only a signal to
+            // try a frame reader, never a substitute for a present event.
+            if(s.watchPid&&pid==s.watchPid&&wcsstr(e,L"_engtype_3D"))active3D+=v;
             LUID id;const wchar_t *tail;
             if(!parseLuid(e+1,id,tail)||!equalLuid(id,gpu->luid)||wcsncmp(tail,L"_eng_",5))return;
             unsigned unit=wcstoul(tail+5,nullptr,10);
@@ -221,6 +228,7 @@ struct GpuCounters {
                 if(part>0 && part<130.){
                     part=mn(100.,part);
                     sums[unit]+=part;
+                    if(!details&&wcsstr(tail,L"_engtype_3D"))s.rendering.add(pid,(float)part);
                     if(details)for(int k=0;k<s.procs;k++)if(snap.proc[k].pid==pid){
                         snap.proc[k].gpu=mx(snap.proc[k].gpu,(float)part);
                         break;
@@ -229,6 +237,8 @@ struct GpuCounters {
             }
             *p={pid,frame,unit,v};
         });
+        s.watchActive=ok&&s.watchPid&&s.watchPid==watched&&active3D&&active3D!=last3D;
+        watched=ok?s.watchPid:0;last3D=active3D;
         if(ok&&found&&valid){
             gpu->load=0;
             for(double t:sums)gpu->load=mx(gpu->load,(float)mn(100.,t));

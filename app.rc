@@ -3,8 +3,8 @@
 101 ICON "meter.ico"
 1 24 "app.manifest"
 1 VERSIONINFO
- FILEVERSION 1,2,0,0
- PRODUCTVERSION 1,2,0,0
+ FILEVERSION 1,2,2,0
+ PRODUCTVERSION 1,2,2,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0
  FILEOS 0x40004L
@@ -14,11 +14,11 @@ BEGIN
   BLOCK "StringFileInfo" BEGIN
     BLOCK "080404B0" BEGIN
       VALUE "FileDescription", "性能小窗"
-      VALUE "FileVersion", "1.2.0"
+      VALUE "FileVersion", "1.2.2"
       VALUE "InternalName", "SystemMeter"
       VALUE "OriginalFilename", "性能小窗.exe"
       VALUE "ProductName", "性能小窗"
-      VALUE "ProductVersion", "1.2.0"
+      VALUE "ProductVersion", "1.2.2"
     END
   END
   BLOCK "VarFileInfo" BEGIN

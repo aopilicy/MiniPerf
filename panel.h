@@ -5,17 +5,20 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 
-static const wchar_t *CLASS_NAME=L"Desk.SystemMeter.Native.v12",*TITLE=L"性能小窗";
+static const wchar_t *TITLE=L"性能小窗";
 #ifdef METER_TEST
+static const wchar_t *CLASS_NAME=L"Desk.SystemMeter.Native.v12";
 static const wchar_t *LOCK_NAME=L"Local\\Desk.SystemMeter.QATest.v12";
 #else
-static const wchar_t *LOCK_NAME=L"Local\\Desk.SystemMeter.Single.v12";
+// Older instances must not swallow a launch of this build.
+static const wchar_t *CLASS_NAME=L"Desk.SystemMeter.Native.v122";
+static const wchar_t *LOCK_NAME=L"Local\\Desk.SystemMeter.Single.v122";
 #endif
 enum Hit { NONE, CLOSE_APP, MINIMIZE, MAXIMIZE, MINI_MODE, PIN, PAUSE, INTERVAL, GPU_CHOICE,
     PROCESSES, CORES, SEARCH, CLEAR, HEAD_NAME, HEAD_PID, HEAD_CPU, HEAD_MEM, HEAD_GPU,
     SCROLLBAR, PANE, CORE_LOAD, CORE_THERM, PLOT_CPU, PLOT_GPU, PLOT_RAM, CHIP_CPU,
     SENSOR_INFO, DISMISS, VIEW_TREND, MENU_BUTTON, GAME_MODE, END_CANCEL, END_NOW, GAME_MENU, GAME_LOCK,
-    GAME_LIGHT, GAME_DETAILED, HIT_MAX };
+    GAME_LIGHT, GAME_DETAILED, GAME_AUTO, HIT_MAX };
 struct HitMap {
     Box rect[HIT_MAX]; int count; Hit order[HIT_MAX];
     void clear(){count=0;}

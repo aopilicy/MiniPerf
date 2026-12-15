@@ -3,14 +3,11 @@
 
 // FrameView streams text over a local pipe. Parse complete rows only, retain
 // only the chosen PID, and do not record raw data to disk.
-struct FramePipe {
+struct FramePipe : FrameQueue {
     char line[256],chunk[16384];
-    struct Seen { U64 chain,time; } seen[16];
-    int used,chains;
+    int used;
     bool tooLong;
-    unsigned count;
-    FrameMetric items[2048];
-    void reset(){chains=used=0;count=0;tooLong=false;}
+    void reset(){clearQueue();used=0;tooLong=false;}
     static bool number(const char*& p,U64& result,bool hex=false){
         U64 v=0;int n=0;
         if(hex&&p[0]=='0'&&(p[1]=='x'||p[1]=='X'))p+=2;
@@ -28,23 +25,13 @@ struct FramePipe {
         const char* p=line;
         U64 app,chain,time,whole;
         if(!number(p,app)||app!=pid||*p++!=','||!number(p,chain,true)||*p++!=','||
-           !number(p,time)||!time||*p++!=','||!number(p,whole)||whole>5000)return;
-        double ms=(double)whole;
+           !number(p,time)||!time||*p++!=','||!number(p,whole))return;
+        // Check the shape of the field, not its value. Only QPC is used.
         if(*p=='.'){
-            p++;double fraction=.1;
-            while(*p>='0'&&*p<='9'){ms+=fraction*(*p++-'0');fraction*=.1;}
+            p++;if(*p<'0'||*p>'9')return;
+            while(*p>='0'&&*p<='9')p++;
         }
-        if(*p!=','||!(ms>=.05&&ms<=5000.)||count>=2048)return;
-        int k=0;while(k<chains&&seen[k].chain!=chain)k++;
-        if(k==chains){
-            if(k>=16){
-                k=0;for(int i=1;i<16;i++)if(seen[i].time<seen[k].time)k=i;
-            }else chains++;
-            seen[k]={chain,0};
-        }
-        if(time<=seen[k].time)return;
-        seen[k].time=time;
-        auto& e=items[count++];e.pid=pid;e.chain=chain;e.time=time;e.ms=ms;
+        if(*p==',')add(pid,chain,time);
     }
     void feed(const char* input,DWORD n,DWORD pid){
         for(DWORD i=0;i<n;i++){

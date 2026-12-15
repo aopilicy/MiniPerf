@@ -19,6 +19,7 @@ struct LightFPS {
     Period periods[160];int n,head;
     U64 nowBefore,lastFrame,freq,scanAt;
     FrameView v;
+    bool readable;
     void scan(){
         count=0;scanAt=GetTickCount64()+30000;
         auto mod=GetModuleHandleW(L"gdi32.dll");if(!mod)return;
@@ -37,7 +38,7 @@ struct LightFPS {
         }
     }
     void reset(){
-        n=head=0;nowBefore=lastFrame=0;v={FR_WAIT};
+        n=head=0;nowBefore=lastFrame=0;v={FR_WAIT};readable=false;
         for(int i=0;i<count;i++)sources[i].valid=false;
         LARGE_INTEGER f;QueryPerformanceFrequency(&f);freq=f.QuadPart;
     }
@@ -72,15 +73,16 @@ struct LightFPS {
                 }
             }
         }
-        if(!query||!count)return {FR_WAIT};
+        if(!query||!count){readable=false;return {FR_WAIT};}
         U64 now=qpcNow(),span=now-nowBefore;
         if(nowBefore&&span<freq/6)return v;
         if(span>=freq*3)reset();
-        unsigned delta=0;
+        unsigned delta=0;readable=false;
         for(int i=0;i<count;i++){
             auto& src=sources[i];
             SourceQuery q={};q.kind=8;q.adapter=src.id;q.process=process;q.source=src.index;
             if(query(&q)<0){src.valid=false;continue;}
+            readable=true;
             if(src.valid){
                 DWORD diff=q.presented-src.last;
                 if(diff<=(double)span*10000/freq+2.)delta=mx(delta,(unsigned)diff);

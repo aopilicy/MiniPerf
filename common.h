@@ -60,6 +60,25 @@ struct ProcessRow {
     U64 memory, start;
     float cpu,gpu;
 };
+// A few large 3D workloads from the existing GPU counter pass. The HUD
+// doesn't need to poll every process or infer FPS from this information.
+struct RenderLoads {
+    struct Entry {DWORD pid;float load;};
+    Entry top[8];
+    void add(DWORD pid,float load){
+        if(pid<=4||load<1.f)return;
+        Entry* least=top;
+        for(auto& e:top){
+            if(e.pid==pid){e.load=mx(e.load,load);return;}
+            if(e.load<least->load)least=&e;
+        }
+        if(load>least->load)*least={pid,load};
+    }
+    float get(DWORD pid)const{
+        for(auto& e:top)if(e.pid==pid)return e.load;
+        return 0;
+    }
+};
 struct Status {
     U64 tick;
     SYSTEMTIME local;
@@ -74,6 +93,9 @@ struct Status {
     U64 total,available,installed;
     int gpus,gpuIndex;
     GpuData gpu[MAX_GPU];
+    DWORD watchPid;
+    bool watchActive;
+    RenderLoads rendering;
     bool procOK, procTruncated;
     int procs;
 };

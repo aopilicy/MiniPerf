@@ -1,21 +1,22 @@
 #pragma once
 #include "common.h"
-enum FrameState { FR_IDLE,FR_OPENING,FR_WAIT,FR_READY,FR_NO_SOURCE,FR_ERROR,FR_EXIT };
+enum FrameState { FR_IDLE,FR_OPENING,FR_WAIT,FR_READY,FR_NO_SOURCE,FR_ERROR,FR_EXIT,FR_DENIED,FR_TARGET_DENIED };
+enum FrameSource { FS_COUNTER,FS_TRACE,FS_NVIDIA,FS_SEARCH };
 struct FrameView {
     FrameState state;
     float fps,ms,low,average;
     int n;
     float trace[96];
+    FrameSource source;
+#ifdef METER_TEST
+    U64 lastSample;
+#endif
 };
 struct FrameMetric {
-    unsigned baseVersion;
-    U64 time;
-    unsigned version;
-    U64 pid,chain;
-    double ms,displayMs,latency;
-    I64 frameId;
+    U64 time,chain;
+    double ms;
+    DWORD pid;
 };
-static_assert(sizeof(FrameMetric)==72);
 struct FrameSeries {
     struct Event { U64 tick;float ms; };
     static constexpr unsigned CAP=32768;
@@ -95,6 +96,9 @@ struct FrameSeries {
             low=(float)(slow*1000./total);lowTime=lastTime;
         }
         result.low=low;result.state=FR_READY;result.n=(int)mn(n,96u);
+#ifdef METER_TEST
+        result.lastSample=lastTime;
+#endif
         for(int i=0;i<result.n;i++)result.trace[i]=back(result.n-i-1).ms;
         return result;
     }
@@ -102,3 +106,69 @@ struct FrameSeries {
 static U64 qpcNow(){
     LARGE_INTEGER q;QueryPerformanceCounter(&q);return (U64)q.QuadPart;
 }
+
+// A provider may replay overlapping batches or deliver presents out of order.
+// Filter the PID before enqueueing. Sort and deduplicate by timestamp AND swap
+// chain before deriving any duration. The provider's precomputed delta may
+// have been calculated in arrival order, even wrapping to a huge unsigned ms.
+struct FrameQueue {
+    static constexpr unsigned LIMIT=4096;
+    FrameMetric items[LIMIT];
+    struct Cursor { U64 chain,last; } cursors[16];
+    unsigned count,chains;
+    U64 watermark,since;
+    void clearQueue(){count=chains=0;watermark=0;}
+    void add(DWORD pid,U64 chain,U64 time){
+        if(!time||!pid||time<since)return;
+        for(unsigned k=0;k<chains;k++)if(cursors[k].chain==chain&&time<=cursors[k].last)return;
+        unsigned first=0,end=count;
+        while(first<end){
+            unsigned mid=(first+end)/2;
+            auto& v=items[mid];
+            if(v.time==time&&v.chain==chain)return;
+            if(v.time<time||(v.time==time&&v.chain<chain))first=mid+1;
+            else end=mid;
+        }
+        if(count==LIMIT)return;
+        if(first<count)memmove(items+first+1,items+first,(count-first)*sizeof(*items));
+        items[first]={time,chain,0.,pid};count++;
+    }
+    void flush(FrameSeries& series,DWORD pid,U64 now){
+        U64 freq=series.freq,newest=0;
+        unsigned kept=0;
+        for(unsigned i=0;i<count;i++){
+            auto& e=items[i];
+            if(e.pid!=pid||e.time>now+freq||(now>e.time&&now-e.time>8*freq))continue;
+            newest=e.time;items[kept++]=e;
+        }
+        // Keep a short tail until the next poll. Late records in the next
+        // batch can still land in order without delaying a whole batch.
+        U64 hold=freq/12;
+        U64 cutoff=mx(watermark,newest>hold?newest-hold:0ull);
+        watermark=newest;
+        unsigned used=0,n=0;
+        while(used<kept&&items[used].time<=cutoff){
+            FrameMetric e=items[used++];
+            unsigned k=0;while(k<chains&&cursors[k].chain!=e.chain)k++;
+            if(k==chains){
+                if(k<16)chains++;
+                else{
+                    k=0;
+                    for(unsigned j=1;j<16;j++)if(cursors[j].last<cursors[k].last)k=j;
+                    if(e.time<=cursors[k].last+freq)continue;
+                }
+                cursors[k]={e.chain,0};
+            }
+            U64& last=cursors[k].last;
+            if(e.time<=last)continue;
+            U64 gap=e.time-last;
+            if(!last||gap>2*freq){last=e.time;continue;}
+            e.ms=(double)gap*1000./freq;
+            if(e.ms<.05)continue;
+            last=e.time;items[n++]=e;
+        }
+        series.ingest(items,n,pid,now);
+        count=kept-used;
+        if(count&&used)memmove(items,items+used,count*sizeof(*items));
+    }
+};
