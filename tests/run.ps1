@@ -7,7 +7,7 @@ $OutDir=[IO.Path]::GetFullPath($OutDir)
 New-Item -Path $OutDir -ItemType Directory -Force | Out-Null
 $env:ZIG_LOCAL_CACHE_DIR=Join-Path $OutDir '.local'
 $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $OutDir '.global'
-$checks=@('frames-unit')
+$checks=@('frames-unit','present-events','game-target')
 if($ThisComputer){$checks+='unit'}
 foreach($test in $checks){
     $file=Join-Path $PSScriptRoot "$test.cpp"
